@@ -111,9 +111,13 @@ const $ = (s, r = document) => r.querySelector(s);
     $('#reportJson').classList.remove('show');
     $('#saveReport').disabled = true;
   }
+  function receiveReportProgress(message) {
+    $('#reportSummary').textContent = String(message || 'در حال استخراج گزارش صفحهٔ جاری…');
+  }
   function receiveReportSaved(result) { toast(`گزارش ذخیره شد: ${result?.name || 'فایل گزارش'}`); }
   window.receivePageReports = receivePageReports;
   window.receiveReportStatus = receiveReportStatus;
+  window.receiveReportProgress = receiveReportProgress;
   window.receiveReportSaved = receiveReportSaved;
   tap($('#refreshReport'), () => {
     clearTimeout(reportTimer);

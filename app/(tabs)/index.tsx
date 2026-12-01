@@ -18,7 +18,7 @@ const SITE = "https://biomaze.ir/";
 const FALLBACK_REPORT_JS = `(function(){try{if(window.__mazCollectPageInfo){window.__mazCollectPageInfo();return;}var r=[],all=[];try{all=performance.getEntriesByType('resource').slice(-250);}catch(e){}var vm=location.pathname.match(/\/video\/([^/?#]+)/i),vid=vm?vm[1]:'',start=0;if(vid){for(var pi=all.length-1;pi>=0;pi--){if(new RegExp('/videos/'+vid+'/playback(?:[?#]|$)','i').test(String(all[pi].name||''))){start=pi;break;}}}all.slice(start).forEach(function(x){var u=String(x.name||'');if(/video|media|blob|m3u8|mpd|fetch|xmlhttprequest/i.test(u+' '+(x.initiatorType||'')))r.push({url:u,initiatorType:x.initiatorType||undefined,size:x.transferSize||undefined,duration:x.duration||undefined});});var ls=[],ss=[],urls=[];r.forEach(function(x){if(/\.(m3u8|mpd)(?:[?#]|$)/i.test(x.url)&&urls.indexOf(x.url)<0&&urls.length<4)urls.push(x.url);});try{for(var i=0;i<localStorage.length;i++)ls.push(localStorage.key(i));}catch(e){}try{for(var j=0;j<sessionStorage.length;j++)ss.push(sessionStorage.key(j));}catch(e){}function send(streams){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-fallback-'+Date.now(),type:'page.info',payload:{id:'page-'+Date.now(),capturedAt:new Date().toISOString(),url:location.href,title:document.title||'',readyState:document.readyState,referrer:document.referrer||'',media:[],videoLinks:urls.map(function(u){return {url:u,text:'HLS stream'};}),resources:r,streams:streams||[],storage:{indexedDbNames:[],cacheNames:[],localStorageKeys:ls.slice(0,100),sessionStorageKeys:ss.slice(0,100)},bridge:{installed:false,fallback:true,reason:'bridge-not-ready'}}}));}if(!urls.length){send([]);return;}Promise.all(urls.map(function(u){return fetch(u,{credentials:'include'}).then(function(res){return res.text().then(function(text){return {url:u,status:res.status,contentType:res.headers.get('content-type')||undefined,isMaster:/#EXT-X-STREAM-INF/i.test(text),segmentCount:(text.match(/#EXTINF:/g)||[]).length,encrypted:/#EXT-X-KEY|#EXT-X-SESSION-KEY/i.test(text),preview:text.slice(0,4000)};});}).catch(function(e){return {url:u,error:String(e&&e.message||e)};});})).then(send).catch(function(){send([]);});}catch(e){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-unavailable-'+Date.now(),type:'report.unavailable',payload:{message:String(e&&e.message||e)}}));}})(); true;`;
 const PANEL_URI = "file:///android_asset/panel-5.html";
 const PANEL_MESSAGE_TYPES = new Set(["panel.ready", "open-site", "files.list", "file.open", "file.delete", "file.rename", "theme-change", "report.refresh", "report.save"]);
-const SITE_MESSAGE_TYPES = new Set(["download.url", "transfer.start", "transfer.chunk", "transfer.complete", "transfer.failed", "page.info", "report.unavailable"]);
+const SITE_MESSAGE_TYPES = new Set(["download.url", "transfer.start", "transfer.chunk", "transfer.complete", "transfer.failed", "page.info", "report.started", "report.unavailable"]);
 type Mode = "ui" | "browser" | "player";
 
 function NativePlayer({ file, onClose }: { file: OfflineVideo; onClose: () => void }) {
@@ -54,6 +54,7 @@ export default function HomeScreen() {
   const pushSnapshot = useCallback((list = filesRef.current, revision = state.revision) => { panelRef.current?.injectJavaScript(`window.receiveFilesSnapshot && window.receiveFilesSnapshot(${JSON.stringify({ revision, files: list })}); true;`); }, [state.revision]);
   const pushReports = useCallback((list = reportsRef.current) => { panelRef.current?.injectJavaScript(`window.receivePageReports && window.receivePageReports(${JSON.stringify(list)}); true;`); }, []);
   const pushReportStatus = useCallback((message: string) => { panelRef.current?.injectJavaScript(`window.receiveReportStatus && window.receiveReportStatus(${JSON.stringify(message)}); true;`); }, []);
+  const pushReportProgress = useCallback((message: string) => { panelRef.current?.injectJavaScript(`window.receiveReportProgress && window.receiveReportProgress(${JSON.stringify(message)}); true;`); }, []);
   const saveReports = useCallback(async () => {
     const base = FileSystem.documentDirectory;
     if (!base) throw new Error("NO_STORAGE");
@@ -89,8 +90,9 @@ export default function HomeScreen() {
       if (message.type === "open-site") { const next = browserUrlRef.current || String(p.url || SITE); browserUrlRef.current = next; setBrowserUrl(next); setBrowserSourceUrl(next); setBrowserMounted(true); setUiError(null); setBrowserError(null); setMode("browser"); return; }
       if (message.type === "report.refresh") {
         if (!browserMounted || !browserRef.current) { pushReportStatus("صفحهٔ سایت هنوز باز نشده است؛ ابتدا سایت را باز کنید و دوباره تلاش کنید."); return; }
+        pushReportProgress("اتصال به صفحهٔ ویدئو برقرار شد؛ collector در همان صفحه اجرا می‌شود…");
         browserRef.current.injectJavaScript(SITE_BRIDGE_JS);
-        browserRef.current.injectJavaScript("try{if(window.__mazCollectPageInfo){window.__mazCollectPageInfo();}}catch(e){} true;");
+        browserRef.current.injectJavaScript("(function(){try{var p={url:location.href,readyState:document.readyState,bridge:!!window.__mazCollectPageInfo};window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-start-'+Date.now(),type:'report.started',payload:p}));if(window.__mazCollectPageInfo){window.__mazCollectPageInfo();}else{throw new Error('collector-missing');}}catch(e){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-error-'+Date.now(),type:'report.unavailable',payload:{message:String(e&&e.message||e),url:location.href}}));}})(); true;");
         setTimeout(() => browserRef.current?.injectJavaScript(FALLBACK_REPORT_JS), 3500);
         return;
       }
@@ -101,13 +103,14 @@ export default function HomeScreen() {
       if (message.type === "transfer.failed") { throw new Error(String(p.error || "BLOB_READ_FAILED")); }
       if (message.type === "transfer.complete") { const id = String(p.transferId || ""); dispatch({ type: "TRANSFER_VERIFY", id }); await blobTransfers.complete(id); dispatch({ type: "TRANSFER_COMMIT", id }); const snapshot = await offlineRepository.refresh(); applySnapshot(snapshot.files); dispatch({ type: "SNAPSHOT", revision: snapshot.revision }); pushSnapshot(snapshot.files, snapshot.revision); return; }
       if (message.type === "page.info") { const report = p as unknown as PageReport; if (!report || typeof report.url !== "string" || !report.id) return; const streams = Array.isArray(report.resources) ? report.resources.filter((item) => /\.(m3u8|mpd)(?:[?#]|$)/i.test(String(item.url || ""))).map((item) => ({ url: String(item.url), text: "HLS stream" })) : []; const normalized = { ...report, videoLinks: Array.isArray(report.videoLinks) && report.videoLinks.length ? report.videoLinks : streams }; reportsRef.current = [normalized, ...reportsRef.current.filter((item) => item.id !== normalized.id)].slice(0, 20); pushReports(); return; }
+      if (message.type === "report.started") { pushReportProgress(`collector شروع شد: ${String(p.url || browserUrlRef.current)}`); return; }
       if (message.type === "report.unavailable") { pushReportStatus("پل گزارش در صفحهٔ فعلی آماده نیست؛ صفحه را یک‌بار بارگذاری کنید و دوباره تلاش کنید."); return; }
       if (message.type === "files.list") { await sendFiles(); return; }
       if (message.type === "file.open") { const file = filesRef.current.find((item) => item.id === String(p.id)); if (file) { const check = await FileSystem.getInfoAsync(file.localUri); if (check.exists) { setActiveFile(file); setMode("player"); } } return; }
       if (message.type === "file.delete") { const next = await offlineRepository.remove(String(p.id)); applySnapshot(next.files); dispatch({ type: "SNAPSHOT", revision: next.revision }); pushSnapshot(next.files, next.revision); return; }
       if (message.type === "file.rename") { const updated = await offlineRepository.rename(String(p.id), String(p.name || "")); const next = await offlineRepository.refresh(); applySnapshot(next.files); dispatch({ type: "SNAPSHOT", revision: next.revision }); pushSnapshot(next.files, next.revision); void updated; return; }
     } catch (error) { const messageText = String(error instanceof Error ? error.message : error); const transferId = String(p.transferId || ""); if (transferId) { blobTransfers.abort(transferId); browserRef.current?.injectJavaScript(`window.__mazNack && window.__mazNack(${JSON.stringify(transferId)}); true;`); } dispatch({ type: "ERROR", message: messageText }); if (message.type.startsWith("transfer.")) dispatch({ type: "TRANSFER_FAIL", id: transferId, message: messageText }); if (mode === "browser") setBrowserError("عملیات با فایل انجام نشد؛ فایل ناقص یا دسترسی‌ناپذیر است."); else setUiError("عملیات با فایل انجام نشد؛ فایل ناقص یا دسترسی‌ناپذیر است."); }
-  }, [applySnapshot, blobTransfers, browserMounted, downloadVideo, mode, pushReportStatus, pushReports, pushSnapshot, saveReports, sendFiles]);
+  }, [applySnapshot, blobTransfers, browserMounted, downloadVideo, mode, pushReportProgress, pushReportStatus, pushReports, pushSnapshot, saveReports, sendFiles]);
   const onPanelMessage = useCallback((event: WebViewMessageEvent) => {
     const message = decode(event.nativeEvent.data);
     if (!message || !PANEL_MESSAGE_TYPES.has(message.type)) return;
@@ -116,8 +119,7 @@ export default function HomeScreen() {
   const onSiteMessage = useCallback((event: WebViewMessageEvent) => {
     const message = decode(event.nativeEvent.data);
     if (!message || !SITE_MESSAGE_TYPES.has(message.type)) return;
-    const reportedUrl = event.nativeEvent.url || "";
-    const rawUrl = /^https?:/i.test(reportedUrl) ? reportedUrl : browserUrlRef.current;
+    const rawUrl = browserUrlRef.current;
     try {
       const host = new URL(rawUrl).hostname.toLowerCase();
       if (!(host === "biomaze.ir" || host.endsWith(".biomaze.ir"))) return;
