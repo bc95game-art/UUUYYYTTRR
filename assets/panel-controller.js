@@ -121,7 +121,7 @@ const $ = (s, r = document) => r.querySelector(s);
     $('#reportJson').classList.remove('show');
     $('#saveReport').disabled = true;
     send('report.refresh');
-    reportTimer = setTimeout(() => receiveReportStatus('از صفحهٔ سایت در مهلت تعیین‌شده پاسخی دریافت نشد؛ صفحهٔ ویدئو را باز کنید و دوباره تلاش کنید.'), 10000);
+    reportTimer = setTimeout(() => receiveReportStatus('از صفحهٔ سایت در مهلت تعیین‌شده پاسخی دریافت نشد؛ صفحهٔ ویدئو را باز کنید و دوباره تلاش کنید.'), 30000);
   });
   tap($('#saveReport'), () => { if (pageReports.length) send('report.save'); });
 

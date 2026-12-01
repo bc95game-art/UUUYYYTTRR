@@ -90,7 +90,8 @@ export default function HomeScreen() {
       if (message.type === "report.refresh") {
         if (!browserMounted || !browserRef.current) { pushReportStatus("صفحهٔ سایت هنوز باز نشده است؛ ابتدا سایت را باز کنید و دوباره تلاش کنید."); return; }
         browserRef.current.injectJavaScript(SITE_BRIDGE_JS);
-        setTimeout(() => browserRef.current?.injectJavaScript(FALLBACK_REPORT_JS), 1800);
+        browserRef.current.injectJavaScript("try{if(window.__mazCollectPageInfo){window.__mazCollectPageInfo();}}catch(e){} true;");
+        setTimeout(() => browserRef.current?.injectJavaScript(FALLBACK_REPORT_JS), 3500);
         return;
       }
       if (message.type === "report.save") { await saveReports(); return; }
