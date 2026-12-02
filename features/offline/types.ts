@@ -35,7 +35,7 @@ export type PageReport = {
   streams?: HlsStreamReport[];
   resources: Array<{ url: string; initiatorType?: string; size?: number; duration?: number }>;
   storage: { indexedDbNames: string[]; cacheNames: string[]; localStorageKeys: string[]; sessionStorageKeys: string[] };
-  bridge: { installed: boolean; observedTransfers: number; observedDownloads: number };
+  bridge: { installed: boolean; observedTransfers?: number; observedDownloads?: number; fallback?: boolean; reason?: string };
 };
 
 export type HlsSegmentReport = {

@@ -125,7 +125,7 @@ const $ = (s, r = document) => r.querySelector(s);
     $('#reportJson').classList.remove('show');
     $('#saveReport').disabled = true;
     send('report.refresh');
-    reportTimer = setTimeout(() => receiveReportStatus('از صفحهٔ سایت در مهلت تعیین‌شده پاسخی دریافت نشد؛ صفحهٔ ویدئو را باز کنید و دوباره تلاش کنید.'), 30000);
+    reportTimer = setTimeout(() => receiveReportStatus('روش‌های استخراج پاسخ ندادند؛ صفحهٔ ویدئو را دوباره باز کنید و گزارش را پس از شروع پخش اجرا کنید.'), 90000);
   });
   tap($('#saveReport'), () => { if (pageReports.length) send('report.save'); });
 
