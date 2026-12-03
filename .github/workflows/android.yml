@@ -68,6 +68,16 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --non-interactive --clean
 
+      - name: Disable optional Foojay resolver
+        run: |
+          set -euo pipefail
+          RN_SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
+          test -f "$RN_SETTINGS"
+          # The runner already provides the configured JDK. The resolver is optional
+          # and can make an otherwise reproducible build depend on plugin portal uptime.
+          sed -i '/org\.gradle\.toolchains\.foojay-resolver-convention/d' "$RN_SETTINGS"
+          ! grep -q 'foojay-resolver-convention' "$RN_SETTINGS"
+
       - name: Install internal panel asset
         run: |
           set -euo pipefail
