@@ -113,7 +113,7 @@ jobs:
             text = text.replace("  alias(libs.plugins.ktfmt)\n", "")
             if path.name == "build.gradle.kts" and path.parent == root:
               text = re.sub(r'\ntasks\.named\("ktfmtCheck"\) \{.*?\n\}\n\ntasks\.named\("ktfmtFormat"\) \{.*?\n\}\n', "\n", text, flags=re.S)
-              text = re.sub(r'\n// We intentionally disable.*?\nallprojects \{.*?\n\}\n', "\n", text, flags=re.S)
+              text = re.sub(r'\n// We intentionally disable.*\Z', "\n", text, flags=re.S)
             path.write_text(text)
           PY
           ! grep -R -q 'libs.plugins.ktfmt\|tasks.named("ktfmt' node_modules/@react-native/gradle-plugin --include='*.gradle.kts'
