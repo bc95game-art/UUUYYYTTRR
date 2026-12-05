@@ -32,6 +32,7 @@ const REPORT_REFRESH_JS = `${SITE_BRIDGE_JS}
   [350,1000,2200,4500].forEach(function(ms,index){setTimeout(function(){run(index+1);},ms);});
   setTimeout(function(){${FALLBACK_REPORT_JS}},6000);
 })(); true;`;
+const DIRECT_REPORT_JS = `(function(){try{var msg=function(p){if(window.ReactNativeWebView&&window.ReactNativeWebView.postMessage)window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'direct-report-'+Date.now()+'-'+Math.random(),type:'page.info',payload:p}));};var keys=function(s){try{var a=[];for(var i=0;i<s.length&&i<100;i++)a.push(s.key(i));return a.filter(Boolean);}catch(e){return[];}};var media=[];try{Array.prototype.slice.call(document.querySelectorAll('video,audio,source')).forEach(function(x){var u=x.currentSrc||x.src||x.getAttribute('src')||'';if(u)media.push({tag:x.tagName.toLowerCase(),src:u,currentSrc:x.currentSrc||undefined,type:x.getAttribute('type')||undefined});});}catch(e){}var resources=[];try{performance.getEntriesByType('resource').slice(-300).forEach(function(x){var u=String(x.name||'');if(/video|media|blob|m3u8|mpd|fetch|xhr|segment|\.ts(?:[?#]|$)/i.test(u+' '+(x.initiatorType||'')))resources.push({url:u,initiatorType:x.initiatorType||undefined,size:x.transferSize||undefined,duration:x.duration||undefined});});}catch(e){}var links=[];resources.forEach(function(x){if(/\.(m3u8|mpd)(?:[?#]|$)/i.test(x.url)&&!links.some(function(y){return y.url===x.url;}))links.push({url:x.url,text:'playlist'});});msg({id:'direct-page-'+Date.now(),capturedAt:new Date().toISOString(),url:location.href,title:document.title||'',readyState:document.readyState,referrer:document.referrer||'',media:media,videoLinks:links,resources:resources,storage:{indexedDbNames:[],cacheNames:[],localStorageKeys:keys(localStorage),sessionStorageKeys:keys(sessionStorage)},bridge:{installed:false,fallback:true,reason:'native-direct-probe',methods:['direct-dom','performance-resources','storage-scan','playlist-inspection','native-delivery']}});}catch(e){if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'direct-report-error-'+Date.now(),type:'report.unavailable',payload:{message:String(e&&e.message||e),method:'native-direct-probe'}}));}})(); true;`;
 const PANEL_URI = "file:///android_asset/panel-5.html";
 const PANEL_MESSAGE_TYPES = new Set(["panel.ready", "open-site", "files.list", "file.open", "file.delete", "file.rename", "theme-change", "report.refresh", "report.save"]);
 const SITE_MESSAGE_TYPES = new Set(["download.url", "transfer.start", "transfer.chunk", "transfer.complete", "transfer.failed", "page.info", "report.started", "report.unavailable"]);
@@ -107,7 +108,16 @@ export default function HomeScreen() {
       if (message.type === "report.refresh") {
         if (!browserMounted || !browserRef.current) { pushReportStatus("صفحهٔ سایت هنوز باز نشده است؛ ابتدا سایت را باز کنید و دوباره تلاش کنید."); return; }
         pushReportProgress("اتصال به صفحهٔ ویدئو برقرار شد؛ collector در همان صفحه اجرا می‌شود…");
-        browserRef.current.injectJavaScript(REPORT_REFRESH_JS);
+        const webview = browserRef.current;
+        // Use separate native injections. A single large script can be dropped
+        // by Android WebView while a SPA renderer is busy with video playback.
+        webview.injectJavaScript(DIRECT_REPORT_JS);
+        webview.injectJavaScript(`${SITE_BRIDGE_JS} true;`);
+        webview.injectJavaScript(REPORT_REFRESH_JS);
+        [700, 1800, 3500, 6000].forEach((delay) => setTimeout(() => {
+          webview.injectJavaScript(DIRECT_REPORT_JS);
+          webview.injectJavaScript(REPORT_REFRESH_JS);
+        }, delay));
         return;
       }
       if (message.type === "report.save") { await saveReports(); return; }
