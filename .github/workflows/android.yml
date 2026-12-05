@@ -102,6 +102,21 @@ jobs:
           grep -q 'org.jetbrains.kotlin:kotlin-gradle-plugin' "$RN_SETTINGS"
           grep -q 'com.ncorti:ktfmt-gradle' "$RN_SETTINGS"
           ! grep -q 'foojay-resolver-convention' "$RN_SETTINGS"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("node_modules/@react-native/gradle-plugin")
+          for path in root.rglob("build.gradle.kts"):
+            text = path.read_text()
+            text = text.replace("  alias(libs.plugins.ktfmt).apply(true)\n", "")
+            text = text.replace("  alias(libs.plugins.ktfmt)\n", "")
+            if path.name == "build.gradle.kts" and path.parent == root:
+              text = re.sub(r'\ntasks\.named\("ktfmtCheck"\) \{.*?\n\}\n\ntasks\.named\("ktfmtFormat"\) \{.*?\n\}\n', "\n", text, flags=re.S)
+              text = re.sub(r'\n// We intentionally disable.*?\nallprojects \{.*?\n\}\n', "\n", text, flags=re.S)
+            path.write_text(text)
+          PY
+          ! grep -R -q 'libs.plugins.ktfmt\|tasks.named("ktfmt' node_modules/@react-native/gradle-plugin --include='*.gradle.kts'
 
       - name: Install internal panel asset
         run: |
