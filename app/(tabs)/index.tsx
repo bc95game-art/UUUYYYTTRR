@@ -18,12 +18,19 @@ const SITE = "https://biomaze.ir/";
 const FALLBACK_REPORT_JS = `(function(){try{var r=[],all=[];try{all=performance.getEntriesByType('resource').slice(-250);}catch(e){}var vm=location.pathname.match(/\/video\/([^/?#]+)/i),vid=vm?vm[1]:'',start=0;if(vid){for(var pi=all.length-1;pi>=0;pi--){if(new RegExp('/videos/'+vid+'/playback(?:[?#]|$)','i').test(String(all[pi].name||''))){start=pi;break;}}}all.slice(start).forEach(function(x){var u=String(x.name||'');if(/video|media|blob|m3u8|mpd|fetch|xmlhttprequest/i.test(u+' '+(x.initiatorType||'')))r.push({url:u,initiatorType:x.initiatorType||undefined,size:x.transferSize||undefined,duration:x.duration||undefined});});var ls=[],ss=[],urls=[];r.forEach(function(x){if(/\.(m3u8|mpd)(?:[?#]|$)/i.test(x.url)&&urls.indexOf(x.url)<0&&urls.length<4)urls.push(x.url);});try{for(var i=0;i<localStorage.length;i++)ls.push(localStorage.key(i));}catch(e){}try{for(var j=0;j<sessionStorage.length;j++)ss.push(sessionStorage.key(j));}catch(e){}function send(streams){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-fallback-'+Date.now(),type:'page.info',payload:{id:'page-'+Date.now(),capturedAt:new Date().toISOString(),url:location.href,title:document.title||'',readyState:document.readyState,referrer:document.referrer||'',media:[],videoLinks:urls.map(function(u){return {url:u,text:'HLS stream'};}),resources:r,streams:streams||[],storage:{indexedDbNames:[],cacheNames:[],localStorageKeys:ls.slice(0,100),sessionStorageKeys:ss.slice(0,100)},bridge:{installed:false,fallback:true,reason:'independent-fallback',methods:['direct-dom','performance-resources','playlist-inspection','native-delivery']}}}));}if(!urls.length){send([]);return;}Promise.all(urls.map(function(u){return fetch(u,{credentials:'include'}).then(function(res){return res.text().then(function(text){return {url:u,status:res.status,contentType:res.headers.get('content-type')||undefined,isMaster:/#EXT-X-STREAM-INF/i.test(text),segmentCount:(text.match(/#EXTINF:/g)||[]).length,encrypted:/#EXT-X-KEY|#EXT-X-SESSION-KEY/i.test(text),preview:text.slice(0,4000)};});}).catch(function(e){return {url:u,error:String(e&&e.message||e)};});})).then(send).catch(function(){send([]);});}catch(e){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-unavailable-'+Date.now(),type:'report.unavailable',payload:{message:String(e&&e.message||e)}}));}})(); true;`;
 const REPORT_REFRESH_JS = `${SITE_BRIDGE_JS}
 (function(){
-  var post=function(type,payload){if(window.ReactNativeWebView&&window.ReactNativeWebView.postMessage)window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-refresh-'+Date.now(),type:type,payload:payload||{}}));};
-  try {
-    post('report.started',{url:location.href,readyState:document.readyState,bridge:!!window.__mazCollectPageInfo,methods:['bridge-collector','dom-scan','performance-resources','storage-scan','playlist-inspection','native-delivery']});
-    if(window.__mazCollectPageInfo){window.__mazCollectPageInfo();}else{post('report.unavailable',{message:'collector-missing',url:location.href,method:'bridge-collector'});}
-  } catch(e) { post('report.unavailable',{message:String(e&&e.message||e),url:location.href,method:'bridge-collector'}); }
-  setTimeout(function(){${FALLBACK_REPORT_JS}},3500);
+  var methods=['bridge-collector','dom-scan','direct-dom','performance-resources','storage-scan','playlist-inspection','native-delivery'];
+  var post=function(type,payload){if(window.ReactNativeWebView&&window.ReactNativeWebView.postMessage)window.ReactNativeWebView.postMessage(JSON.stringify({protocolVersion:1,requestId:'report-refresh-'+Date.now()+'-'+Math.random().toString(16).slice(2),type:type,payload:payload||{}}));};
+  var run=function(attempt){
+    try {
+      var collector=window.__mazCollectPageInfo;
+      post('report.started',{url:location.href,readyState:document.readyState,attempt:attempt,bridge:typeof collector==='function',methods:methods});
+      if(typeof collector==='function'){collector();return true;}
+    } catch(e) { post('report.unavailable',{message:String(e&&e.message||e),url:location.href,method:'bridge-collector',attempt:attempt}); }
+    return false;
+  };
+  run(0);
+  [350,1000,2200,4500].forEach(function(ms,index){setTimeout(function(){run(index+1);},ms);});
+  setTimeout(function(){${FALLBACK_REPORT_JS}},6000);
 })(); true;`;
 const PANEL_URI = "file:///android_asset/panel-5.html";
 const PANEL_MESSAGE_TYPES = new Set(["panel.ready", "open-site", "files.list", "file.open", "file.delete", "file.rename", "theme-change", "report.refresh", "report.save"]);
@@ -151,7 +158,12 @@ export default function HomeScreen() {
   useEffect(() => () => clearBrowserLoadTimer(), [clearBrowserLoadTimer]);
   const onBrowserNavigation = (nav: WebViewNavigation) => { const next = nav.url || browserUrlRef.current; browserUrlRef.current = next; setBrowserUrl(next); setBrowserCanGoBack(nav.canGoBack); setBrowserTitle(nav.title || next.replace(/^https?:\/\//, "").split("/")[0]); };
   const onFileDownload = useCallback(async (event: NativeSyntheticEvent<FileDownload>) => { await downloadVideo(event.nativeEvent.downloadUrl, undefined, undefined, browserUrlRef.current); }, [downloadVideo]);
-  const onBrowserLoadEnd = useCallback(() => { finishBrowserLoad(); }, [finishBrowserLoad]);
+  const onBrowserLoadEnd = useCallback(() => {
+    finishBrowserLoad();
+    // Android WebView can skip an injected script on SPA transitions or after a
+    // renderer process pause. Re-install the bridge on every completed document.
+    browserRef.current?.injectJavaScript(`${SITE_BRIDGE_JS} true;`);
+  }, [finishBrowserLoad]);
   const address = (browserUrl.replace(/^https?:\/\//, "").split("/")[0] || browserTitle || "biomaze.ir").toLowerCase();
   const retryBrowser = useCallback(() => { setBrowserError(null); beginBrowserLoad(); browserRef.current?.reload(); }, [beginBrowserLoad]);
   const header = <SafeAreaView edges={["top"]} style={styles.headerSafe}><View style={styles.nativeHeader}><Pressable onPress={() => { finishBrowserLoad(); setMode("ui"); }} style={styles.headerButton}><MaterialIcons name="arrow-back" size={23} color="#18212b" /></Pressable><LinearGradient colors={["#14897F", "#3388FF", "#7B5CF0", "#E8557A"]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.addressBar}><View style={styles.addressContent}><MaterialIcons name="lock" size={19} color="#fff" /><Text style={styles.addressText} numberOfLines={1}>{address}</Text></View></LinearGradient><Pressable onPress={retryBrowser} style={styles.headerButton}><MaterialIcons name="refresh" size={22} color="#18212b" /></Pressable></View></SafeAreaView>;
