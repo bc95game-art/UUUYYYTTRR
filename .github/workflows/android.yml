@@ -73,9 +73,34 @@ jobs:
           set -euo pipefail
           RN_SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
           test -f "$RN_SETTINGS"
-          # The runner already provides the configured JDK. The resolver is optional
-          # and can make an otherwise reproducible build depend on plugin portal uptime.
-          sed -i '/org\.gradle\.toolchains\.foojay-resolver-convention/d' "$RN_SETTINGS"
+          python3 - "$RN_SETTINGS" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          text = path.read_text()
+          text = text.replace(
+              "  repositories {\n",
+              """  resolutionStrategy {
+            eachPlugin {
+              when (requested.id.id) {
+                \"org.jetbrains.kotlin.jvm\" -> useModule(\"org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}\")
+                \"com.ncorti.ktfmt.gradle\" -> useModule(\"com.ncorti:ktfmt-gradle:${requested.version}\")
+              }
+            }
+          }
+          repositories {
+          """,
+              1,
+          )
+          text = text.replace(
+              'plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("1.0.0") }\n',
+              "",
+          )
+          path.write_text(text)
+          PY
+          grep -q 'org.jetbrains.kotlin:kotlin-gradle-plugin' "$RN_SETTINGS"
+          grep -q 'com.ncorti:ktfmt-gradle' "$RN_SETTINGS"
           ! grep -q 'foojay-resolver-convention' "$RN_SETTINGS"
 
       - name: Install internal panel asset
