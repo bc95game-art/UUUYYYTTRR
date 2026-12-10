@@ -115,6 +115,11 @@ const $ = (s, r = document) => r.querySelector(s);
     $('#reportSummary').textContent = String(message || 'در حال استخراج گزارش صفحهٔ جاری…');
   }
   function receiveReportSaved(result) { toast(`گزارش ذخیره شد: ${result?.name || 'فایل گزارش'}`); }
+  let rawBundle = null;
+  function receiveRawBundleReady(result) { rawBundle = result || null; ['exportZip','shareZip','saveZipDownloads'].forEach(id => { const el = $('#' + id); if (el) el.disabled = !rawBundle; }); toast(`ZIP خام آماده شد: ${rawBundle?.name || 'گزارش'}`); }
+  function receiveRawBundleSaved(result) { toast(`در Downloads ذخیره شد: ${result?.name || 'فایل ZIP'}`); }
+  window.receiveRawBundleReady = receiveRawBundleReady;
+  window.receiveRawBundleSaved = receiveRawBundleSaved;
   window.receivePageReports = receivePageReports;
   window.receiveReportStatus = receiveReportStatus;
   window.receiveReportProgress = receiveReportProgress;
@@ -128,6 +133,9 @@ const $ = (s, r = document) => r.querySelector(s);
     reportTimer = setTimeout(() => receiveReportStatus('روش‌های استخراج پاسخ ندادند؛ صفحهٔ ویدئو را دوباره باز کنید و گزارش را پس از شروع پخش اجرا کنید.'), 90000);
   });
   tap($('#saveReport'), () => { if (pageReports.length) send('report.save'); });
+  tap($('#exportZip'), () => { if (pageReports.length) send('report.export.zip'); else toast('ابتدا اطلاعات صفحه را استخراج کنید'); });
+  tap($('#shareZip'), () => { if (rawBundle) send('report.share.zip'); else toast('ابتدا ZIP خام را بسازید'); });
+  tap($('#saveZipDownloads'), () => { if (rawBundle) send('report.save.downloads'); else toast('ابتدا ZIP خام را بسازید'); });
 
   /* پخش‌کننده */
   function openVideo(id) {

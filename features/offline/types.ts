@@ -34,7 +34,8 @@ export type PageReport = {
   videoLinks: Array<{ url: string; text: string; download?: string }>;
   streams?: HlsStreamReport[];
   resources: Array<{ url: string; initiatorType?: string; size?: number; duration?: number }>;
-  networkPayloads?: Array<{ url: string; contentType?: string; preview?: string }>;
+  networkPayloads?: Array<{ url: string; contentType?: string; preview?: string; body?: string }>;
+  diagnostics?: { html?: string; bodyText?: string; route?: string; networkBytes?: number; unreadable?: Array<{ url?: string; reason: string }> };
   storage: { indexedDbNames: string[]; cacheNames: string[]; localStorageKeys: string[]; sessionStorageKeys: string[] };
   bridge: { installed: boolean; observedTransfers?: number; observedDownloads?: number; fallback?: boolean; reason?: string; methods?: string[] };
 };
