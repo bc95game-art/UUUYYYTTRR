@@ -291,11 +291,11 @@
         <div><b id="videoSize">0 MB</b><span class="metric-label"><svg class="metric-icon storage" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg> حجم کل ویدیوها</span></div>
       </div>
       <div class="card list" id="list"></div>
-      <div class="card report-card" id="reportCard">
-        <div class="report-head"><span class="report-icon">⌁</span><div class="report-title"><h2>تمام اطلاعات دریافت‌شده از صفحات</h2><p>گزارش فنی واقعی از صفحهٔ فعلی، رسانه‌ها و حافظهٔ وب‌ویو</p></div></div>
-        <div class="report-summary" id="reportSummary">هنوز گزارشی از صفحه دریافت نشده است.</div>
-        <pre class="report-json" id="reportJson"></pre>
-        <div class="report-actions"><button class="btn" id="refreshReport">استخراج اطلاعات صفحه</button><button class="btn ghost" id="saveReport" disabled>ذخیره گزارش</button></div><div class="report-actions"><button class="btn" id="exportZip" disabled>ساخت ZIP خام</button><button class="btn ghost" id="shareZip" disabled>اشتراک‌گذاری ZIP</button><button class="btn ghost" id="saveZipDownloads" disabled>ذخیره در Downloads</button></div>
+      <div class="card report-card" id="rawCard">
+        <div class="report-head"><span class="report-icon">⬡</span><div class="report-title"><h2>جمع‌آوری کامل اطلاعات خام</h2><p>هر داده و فایل قابل‌دسترسی صفحه و حافظهٔ WebView، بدون وابستگی به JSON یا پسوند</p></div></div>
+        <div class="report-summary" id="reportSummary">پس از باز کردن صفحهٔ ویدئو و شروع پخش، ZIP خام را بسازید.</div>
+        <div class="report-actions"><button class="btn" id="exportZip">جمع‌آوری و ساخت ZIP خام</button></div>
+        <div class="report-actions"><button class="btn ghost" id="shareZip" disabled>اشتراک‌گذاری ZIP</button><button class="btn ghost" id="saveZipDownloads" disabled>ذخیره در Downloads</button></div>
       </div>
     </section>
 

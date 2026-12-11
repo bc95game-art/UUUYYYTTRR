@@ -79,61 +79,23 @@ const $ = (s, r = document) => r.querySelector(s);
     if (o) openVideo(o.dataset.open); else if (m) openMenu(m.dataset.more);
   });
 
-  /* ---------- گزارش واقعی صفحه و حافظهٔ WebView ---------- */
+  /* ---------- خروجی واحدِ bytes خام و metadata قابل‌دسترسی ---------- */
   let pageReports = [];
-  let reportTimer = null;
-  function reportSummary(r) {
-    if (!r) return 'هنوز گزارشی از صفحه دریافت نشده است.';
-    const media = Array.isArray(r.media) ? r.media.length : 0;
-    const links = Array.isArray(r.videoLinks) ? r.videoLinks.length : 0;
-    const streamItems = Array.isArray(r.streams) ? r.streams : [];
-    const streams = streamItems.length || (Array.isArray(r.videoLinks) ? r.videoLinks.filter(v => /\.(m3u8|mpd)(?:[?#]|$)/i.test(String(v.url || ''))).length : 0);
-    const masters = streamItems.filter(v => v.kind === 'master' || v.isMaster).length;
-    const segments = streamItems.reduce((sum, v) => sum + (Number(v.segmentCount) || (Array.isArray(v.segments) ? v.segments.length : 0)), 0);
-    const variants = streamItems.reduce((sum, v) => sum + (Array.isArray(v.variants) ? v.variants.length : 0), 0);
-    const resources = Array.isArray(r.resources) ? r.resources.length : 0;
-    const db = Array.isArray(r.storage?.indexedDbNames) ? r.storage.indexedDbNames.length : 0;
-    const cache = Array.isArray(r.storage?.cacheNames) ? r.storage.cacheNames.length : 0;
-    return `صفحه: ${r.title || r.url}\nرسانه‌ها: ${media} · لینک‌های ویدئویی: ${links} · playlist: ${streams} · master: ${masters}\nکیفیت‌ها: ${variants} · segmentها: ${segments} · منابع شبکه: ${resources}\nIndexedDB: ${db} پایگاه · Cache: ${cache} مورد\nزمان ثبت: ${r.capturedAt || 'نامشخص'}`;
+  function receivePageReports(list) { pageReports = Array.isArray(list) ? list : []; }
+  function receiveReportProgress(message) { $('#reportSummary').textContent = String(message || 'در حال جمع‌آوری داده‌های خام صفحه و حافظهٔ WebView…'); }
+  function receiveRawBundleReady(result) {
+    rawBundle = result || null;
+    ['shareZip','saveZipDownloads'].forEach(id => { const el = $('#' + id); if (el) el.disabled = !rawBundle; });
+    $('#reportSummary').textContent = rawBundle ? `ZIP خام آماده شد: ${rawBundle.name || 'فایل ZIP'}` : 'ZIP خام ساخته نشد.';
+    toast(`ZIP خام آماده شد: ${rawBundle?.name || 'فایل ZIP'}`);
   }
-  function renderReport() {
-    const current = pageReports[0];
-    $('#reportSummary').textContent = reportSummary(current);
-    $('#reportJson').textContent = current ? JSON.stringify({ generatedAt: new Date().toISOString(), pages: pageReports }, null, 2) : '';
-    $('#reportJson').classList.toggle('show', !!current);
-    $('#saveReport').disabled = !pageReports.length;
-  }
-  function receivePageReports(list) { clearTimeout(reportTimer); pageReports = Array.isArray(list) ? list : []; renderReport(); }
-  function receiveReportStatus(message) {
-    clearTimeout(reportTimer);
-    $('#reportSummary').textContent = String(message || 'از صفحهٔ سایت پاسخی دریافت نشد؛ ابتدا سایت را باز کنید و دوباره تلاش کنید.');
-    $('#reportJson').textContent = '';
-    $('#reportJson').classList.remove('show');
-    $('#saveReport').disabled = true;
-  }
-  function receiveReportProgress(message) {
-    $('#reportSummary').textContent = String(message || 'در حال استخراج گزارش صفحهٔ جاری…');
-  }
-  function receiveReportSaved(result) { toast(`گزارش ذخیره شد: ${result?.name || 'فایل گزارش'}`); }
-  let rawBundle = null;
-  function receiveRawBundleReady(result) { rawBundle = result || null; ['exportZip','shareZip','saveZipDownloads'].forEach(id => { const el = $('#' + id); if (el) el.disabled = !rawBundle; }); toast(`ZIP خام آماده شد: ${rawBundle?.name || 'گزارش'}`); }
   function receiveRawBundleSaved(result) { toast(`در Downloads ذخیره شد: ${result?.name || 'فایل ZIP'}`); }
   window.receiveRawBundleReady = receiveRawBundleReady;
   window.receiveRawBundleSaved = receiveRawBundleSaved;
   window.receivePageReports = receivePageReports;
-  window.receiveReportStatus = receiveReportStatus;
   window.receiveReportProgress = receiveReportProgress;
-  window.receiveReportSaved = receiveReportSaved;
-  tap($('#refreshReport'), () => {
-    clearTimeout(reportTimer);
-    $('#reportSummary').textContent = 'در حال استخراج اطلاعات صفحهٔ فعلی…';
-    $('#reportJson').classList.remove('show');
-    $('#saveReport').disabled = true;
-    send('report.refresh');
-    reportTimer = setTimeout(() => receiveReportStatus('روش‌های استخراج پاسخ ندادند؛ صفحهٔ ویدئو را دوباره باز کنید و گزارش را پس از شروع پخش اجرا کنید.'), 90000);
-  });
-  tap($('#saveReport'), () => { if (pageReports.length) send('report.save'); });
-  tap($('#exportZip'), () => { if (pageReports.length) send('report.export.zip'); else toast('ابتدا اطلاعات صفحه را استخراج کنید'); });
+  let rawBundle = null;
+  tap($('#exportZip'), () => { $('#reportSummary').textContent = 'در حال جمع‌آوری همهٔ داده‌ها و bytes خام قابل‌دسترسی…'; send('report.export.zip'); });
   tap($('#shareZip'), () => { if (rawBundle) send('report.share.zip'); else toast('ابتدا ZIP خام را بسازید'); });
   tap($('#saveZipDownloads'), () => { if (rawBundle) send('report.save.downloads'); else toast('ابتدا ZIP خام را بسازید'); });
 

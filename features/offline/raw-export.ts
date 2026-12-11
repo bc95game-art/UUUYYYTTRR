@@ -4,7 +4,8 @@ import { zipSync, strToU8 } from "fflate";
 import type { PageReport } from "./types";
 import { OFFLINE_DIR } from "./repository";
 
-const REPORT_DIR = `${FileSystem.documentDirectory ?? ""}reports/`;
+const RAW_DIR = `${FileSystem.documentDirectory ?? ""}reports/`;
+const NATIVE_CAP = 100 * 1024 * 1024;
 
 function base64(bytes: Uint8Array) {
   let out = "";
@@ -13,66 +14,79 @@ function base64(bytes: Uint8Array) {
   return globalThis.btoa(out);
 }
 
-function safeJson(value: unknown) {
-  return JSON.stringify(value, null, 2);
-}
-
-function fromBase64(value: string) {
+function json(value: unknown) { return JSON.stringify(value, null, 2); }
+function bytesFromBase64(value: string) {
   const raw = globalThis.atob(value);
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
   return bytes;
 }
+function addText(files: Record<string, Uint8Array>, name: string, value: unknown) {
+  files[name] = strToU8(typeof value === "string" ? value : json(value));
+}
 
-
+/**
+ * Builds one raw bundle from everything the WebView/native layer actually exposed.
+ * JSON files here are only indexes/metadata; binary and extensionless bytes are kept
+ * as .raw/.bin entries and are never filtered by MIME or filename extension.
+ */
 export async function createRawBundle(reports: PageReport[]) {
   if (!FileSystem.documentDirectory) throw new Error("NO_STORAGE");
-  await FileSystem.makeDirectoryAsync(REPORT_DIR, { intermediates: true }).catch(() => undefined);
+  await FileSystem.makeDirectoryAsync(RAW_DIR, { intermediates: true }).catch(() => undefined);
   const generatedAt = new Date().toISOString();
-  const files: Record<string, Uint8Array> = {
-    "manifest.json": strToU8(safeJson({ generatedAt, schemaVersion: 1, source: "mazvideo-webview", reportCount: reports.length, note: "Only data exposed by the current WebView is included; protected MediaSource/native storage is not readable from JavaScript." })),
-    "reports/pages.json": strToU8(safeJson({ generatedAt, pages: reports })),
-    "reports/summary.txt": strToU8(reports.map((r, i) => `صفحه ${i + 1}: ${r.title || r.url}\nURL: ${r.url}\nرسانه: ${r.media?.length ?? 0}\nلینک ویدئو: ${r.videoLinks?.length ?? 0}\nمنابع شبکه: ${r.resources?.length ?? 0}\n`).join("\n")),
-  };
+  const files: Record<string, Uint8Array> = {};
   const skipped: Array<{ name: string; reason: string }> = [];
-  let localBytes = 0;
+  let nativeBytes = 0;
+
+  addText(files, "manifest.json", { generatedAt, schemaVersion: 2, source: "mazvideo-raw-accessible-data", reportCount: reports.length, note: "این ZIP فقط داده و bytes قابل‌دسترسی WebView/native را نگه می‌دارد؛ DRM و MediaSource غیرقابل‌دسترسی جعل یا رمزگشایی نمی‌شوند." });
+  addText(files, "indexes/pages.json", { generatedAt, pages: reports.map(({ diagnostics: _diagnostics, ...page }) => page) });
+  addText(files, "indexes/diagnostics.json", reports.map((report, index) => ({ index: index + 1, url: report.url, diagnostics: report.diagnostics ?? {} })));
+
+  reports.forEach((report, index) => {
+    const page = `pages/page-${index + 1}`;
+    addText(files, `${page}-metadata.json`, { id: report.id, url: report.url, title: report.title, capturedAt: report.capturedAt, media: report.media, videoLinks: report.videoLinks, resources: report.resources, streams: report.streams, storage: report.storage, bridge: report.bridge });
+    if (report.diagnostics?.html) addText(files, `${page}.html.raw`, report.diagnostics.html);
+    if (report.diagnostics?.bodyText) addText(files, `${page}-body.raw`, report.diagnostics.bodyText);
+    (report.networkPayloads ?? []).forEach((payload, payloadIndex) => {
+      const base = `${page}-network-${payloadIndex + 1}`;
+      addText(files, `${base}-metadata.json`, { url: payload.url, contentType: payload.contentType, byteLength: payload.byteLength, encoding: payload.encoding, preview: payload.preview });
+      if (payload.bodyBase64) files[`${base}.bin`] = bytesFromBase64(payload.bodyBase64);
+      else if (payload.body) addText(files, `${base}.raw`, payload.body);
+    });
+    (report.storageSnapshots ?? []).forEach((snapshot, snapshotIndex) => {
+      const name = String(snapshot.name || `entry-${snapshotIndex + 1}`).replace(/[^\w\u0600-\u06ff.() _-]+/g, "_").slice(0, 120);
+      if (snapshot.dataBase64) files[`${page}-storage-${snapshotIndex + 1}-${name}.bin`] = bytesFromBase64(snapshot.dataBase64);
+      else if (snapshot.data) addText(files, `${page}-storage-${snapshotIndex + 1}-${name}.raw`, snapshot.data);
+    });
+  });
+
   const localNames = await FileSystem.readDirectoryAsync(OFFLINE_DIR).catch(() => [] as string[]);
   for (const localName of localNames) {
     if (localName.startsWith(".") || localName.endsWith(".part") || localName === ".manifest.json") continue;
-    if (localBytes >= 100 * 1024 * 1024) { skipped.push({ name: localName, reason: "raw-zip-size-cap" }); continue; }
+    if (nativeBytes >= NATIVE_CAP) { skipped.push({ name: localName, reason: "raw-zip-size-cap" }); continue; }
     try {
       const uri = `${OFFLINE_DIR}${localName}`;
       const info = await FileSystem.getInfoAsync(uri);
       const size = "size" in info && typeof info.size === "number" ? info.size : 0;
-      if (!size || size > 100 * 1024 * 1024 - localBytes) { skipped.push({ name: localName, reason: "file-too-large-or-empty" }); continue; }
+      if (!size) { skipped.push({ name: localName, reason: "empty-or-size-unavailable" }); continue; }
+      if (size > NATIVE_CAP - nativeBytes) { skipped.push({ name: localName, reason: "file-exceeds-remaining-cap" }); continue; }
       const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-      files[`raw/${localName}`] = fromBase64(encoded);
-      localBytes += size;
+      files[`native/${localName}.bin`] = bytesFromBase64(encoded);
+      nativeBytes += size;
     } catch { skipped.push({ name: localName, reason: "native-read-failed" }); }
   }
-  files["manifest.json"] = strToU8(safeJson({ generatedAt, schemaVersion: 1, source: "mazvideo-webview", reportCount: reports.length, includedNativeBytes: localBytes, skippedNativeFiles: skipped, note: "Encrypted/protected bytes are included only when exposed to WebView/native storage; inaccessible MediaSource or DRM data is recorded as unavailable, not fabricated." }));
-  reports.forEach((report, index) => {
-    const pageName = `reports/page-${index + 1}`;
-    files[`${pageName}-resources.json`] = strToU8(safeJson(report.resources ?? []));
-    files[`${pageName}-media.json`] = strToU8(safeJson(report.media ?? []));
-    files[`${pageName}-streams.json`] = strToU8(safeJson(report.streams ?? []));
-    files[`${pageName}-network-payloads.json`] = strToU8(safeJson(report.networkPayloads ?? []));
-    if (report.diagnostics?.html) files[`${pageName}.html`] = strToU8(report.diagnostics.html);
-    if (report.diagnostics?.bodyText) files[`${pageName}-body.txt`] = strToU8(report.diagnostics.bodyText);
-    (report.networkPayloads ?? []).forEach((payload, payloadIndex) => {
-      if (payload.body) files[`${pageName}-network-${payloadIndex + 1}.raw`] = strToU8(payload.body);
-    });
-  });
+
+  files["manifest.json"] = strToU8(json({ generatedAt, schemaVersion: 2, source: "mazvideo-raw-accessible-data", reportCount: reports.length, nativeBytes, nativeFileCap: NATIVE_CAP, includedEntries: Object.keys(files).length + 1, skipped, limitations: ["داده‌های رمزگشایی‌نشده فقط در صورت exposure به‌صورت raw bytes وارد می‌شوند.", "DRM/MediaSource و storage داخلی غیرقابل‌دسترسی قابل استخراج نیستند."] }));
   const archive = zipSync(files, { level: 6 });
-  const name = `mazvideo-raw-report-${generatedAt.replace(/[:.]/g, "-")}.zip`;
-  const uri = `${REPORT_DIR}${name}`;
+  const name = `mazvideo-raw-${generatedAt.replace(/[:.]/g, "-")}.zip`;
+  const uri = `${RAW_DIR}${name}`;
   await FileSystem.writeAsStringAsync(uri, base64(archive), { encoding: FileSystem.EncodingType.Base64 });
   return { uri, name, sizeBytes: archive.byteLength };
 }
 
 export async function shareRawBundle(uri: string) {
   if (!(await Sharing.isAvailableAsync())) throw new Error("SHARING_UNAVAILABLE");
-  await Sharing.shareAsync(uri, { mimeType: "application/zip", dialogTitle: "اشتراک‌گذاری گزارش خام ماز ویدیو", UTI: "public.zip-archive" });
+  await Sharing.shareAsync(uri, { mimeType: "application/zip", dialogTitle: "اشتراک‌گذاری ZIP خام ماز ویدیو", UTI: "public.zip-archive" });
 }
 
 export async function saveRawBundleToDownloads(uri: string, name: string) {
