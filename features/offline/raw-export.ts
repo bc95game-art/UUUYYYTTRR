@@ -5,7 +5,7 @@ import type { PageReport } from "./types";
 import { OFFLINE_DIR } from "./repository";
 
 const RAW_DIR = `${FileSystem.documentDirectory ?? ""}reports/`;
-const NATIVE_CAP = 100 * 1024 * 1024;
+const NATIVE_CAP = 200 * 1024 * 1024;
 
 function base64(bytes: Uint8Array) {
   let out = "";
